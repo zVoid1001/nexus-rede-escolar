@@ -699,8 +699,24 @@ Continue developing this project in the [Lovable editor](https://lovable.dev/pro
 Prefer working locally? You need Node.js and npm — [install with nvm](https://github.com/nvm-sh/nvm#installing-and-updating).
 
 ```sh
-git clone <this-repository-url>
-cd <repository-name>
-npm i
-npm run dev
+cp .env.example .env.local
+bun install
+bun run dev
 ```
+
+### Supabase e autenticação
+
+1. Crie ou selecione o novo projeto Supabase e copie a URL e a chave **publishable** em
+   **Project Settings → API** para `VITE_SUPABASE_URL` e
+   `VITE_SUPABASE_PUBLISHABLE_KEY` no `.env.local`.
+2. Nunca coloque chaves `secret` ou `service_role` em variáveis `VITE_*` ou no navegador.
+3. Configure o provedor de e-mail em **Authentication → Providers** e, se a confirmação
+   de e-mail estiver ativa, inclua a URL `/auth` do ambiente em **URL Configuration**.
+4. Aplique a migration `supabase/migrations/20261129204812_auth_aal2_data_access.sql`
+   ao banco que já contém as tabelas do NEXUS. Ela remove o acesso anônimo e exige uma
+   sessão Supabase Auth com MFA TOTP validado (AAL2) para ler ou alterar os dados.
+
+O primeiro acesso cria a conta com nome, e-mail e senha. Após confirmar o e-mail
+(quando solicitado), o usuário configura seu próprio Google Authenticator ou outro
+aplicativo TOTP. Nos próximos acessos, primeiro informa e-mail e senha e depois o
+código do autenticador.

@@ -14,6 +14,7 @@ import {
   Server,
 } from "lucide-react";
 import { useState } from "react";
+import { toast } from "sonner";
 import { useLimites } from "@/lib/dados";
 import { useSessao, nomeExibicao, sair } from "@/lib/auth";
 import { cn } from "@/lib/utils";
@@ -76,9 +77,15 @@ function Conteudo({ aoNavegar }: { aoNavegar?: () => void }) {
               <button
                 type="button"
                 onClick={async () => {
-                  await sair();
-                  aoNavegar?.();
-                  navigate({ to: "/auth", replace: true });
+                  try {
+                    await sair();
+                    aoNavegar?.();
+                    navigate({ to: "/auth", replace: true });
+                  } catch (error) {
+                    toast.error(
+                      error instanceof Error ? error.message : "Não foi possível sair.",
+                    );
+                  }
                 }}
                 className="mt-3 inline-flex items-center gap-2 text-xs text-mist hover:text-foreground"
               >

@@ -1,17 +1,5 @@
 import { useEffect, useState } from "react";
-import { validarSessao } from "@/lib/totp.functions";
-
-const KEY = "nexus-acesso";
-const EVENTO = "nexus-acesso-mudou";
-
-export function salvarToken(token: string) {
-  localStorage.setItem(KEY, token);
-  window.dispatchEvent(new Event(EVENTO));
-}
-
-export function lerToken() {
-  return localStorage.getItem(KEY);
-}
+import { supabase } from "@/integrations/supabase/client";
 
 export type Etapa = "verificacao" | "ok";
 
@@ -19,27 +7,77 @@ export function useSessao() {
   const [usuario, setUsuario] = useState<{ nome: string; email: string } | null>(null);
   const [etapa, setEtapa] = useState<Etapa>("verificacao");
   const [carregando, setCarregando] = useState(true);
+  const [erro, setErro] = useState<string | null>(null);
 
   useEffect(() => {
     let ativo = true;
+    let cancelarAssinatura: (() => void) | undefined;
+
     async function checar() {
-      let ok = false;
-      const token = localStorage.getItem(KEY);
-      if (token) {
-        try { ok = (await validarSessao({ data: { token } })).valido; } catch { ok = false; }
-        if (!ok) localStorage.removeItem(KEY);
+      try {
+        const { data: sessionData, error: sessionError } = await supabase.auth.getSession();
+        if (sessionError) throw sessionError;
+        if (!sessionData.session) {
+          if (ativo) {
+            setUsuario(null);
+            setEtapa("verificacao");
+            setErro(null);
+            setCarregando(false);
+          }
+          return;
+        }
+
+        const { data: aalData, error: aalError } =
+          await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
+        if (aalError) throw aalError;
+        const { data: userData, error: userError } = await supabase.auth.getUser();
+        if (userError) throw userError;
+
+        if (ativo) {
+          const autenticado = aalData.currentLevel === "aal2" && userData.user !== null;
+          const nome = userData.user?.user_metadata["nome"];
+          setUsuario(
+            autenticado
+              ? {
+                  nome: typeof nome === "string" ? nome : (userData.user.email ?? "Usuário"),
+                  email: userData.user.email ?? "",
+                }
+              : null,
+          );
+          setEtapa(autenticado ? "ok" : "verificacao");
+          setErro(null);
+          setCarregando(false);
+        }
+      } catch (error) {
+        if (ativo) {
+          setUsuario(null);
+          setEtapa("verificacao");
+          setErro(error instanceof Error ? error.message : "Não foi possível verificar a sessão.");
+          setCarregando(false);
+        }
       }
-      if (!ativo) return;
-      setEtapa(ok ? "ok" : "verificacao");
-      setUsuario(ok ? { nome: "Equipe NEXUS", email: "" } : null);
+    }
+
+    try {
+      void checar();
+      const { data } = supabase.auth.onAuthStateChange(() => {
+        window.setTimeout(() => {
+          if (ativo) void checar();
+        }, 0);
+      });
+      cancelarAssinatura = () => data.subscription.unsubscribe();
+    } catch (error) {
+      setErro(error instanceof Error ? error.message : "Não foi possível iniciar a sessão.");
       setCarregando(false);
     }
-    checar();
-    window.addEventListener(EVENTO, checar);
-    return () => { ativo = false; window.removeEventListener(EVENTO, checar); };
+
+    return () => {
+      ativo = false;
+      cancelarAssinatura?.();
+    };
   }, []);
 
-  return { sessao: usuario, usuario, etapa, carregando };
+  return { sessao: usuario, usuario, etapa, carregando, erro };
 }
 
 export function nomeExibicao(usuario: { nome: string } | null) {
@@ -47,6 +85,6 @@ export function nomeExibicao(usuario: { nome: string } | null) {
 }
 
 export async function sair() {
-  localStorage.removeItem(KEY);
-  window.dispatchEvent(new Event(EVENTO));
+  const { error } = await supabase.auth.signOut();
+  if (error) throw error;
 }
